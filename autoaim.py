@@ -19,8 +19,10 @@ How it works (the math):
 2. DISTANCE - camera pose (cv2.solvePnP, IPPE method for planar targets).
    The middle square is a known 5.5 x 5 in rectangle, so its 4 corners plus the
    camera's focal length give the full 3D position of the board. The focal length is
-   a fixed property of the webcam: stored once in aim.json ("focal_px"), set exactly by
-   pressing d with a tape-measured distance.
+   stored once in aim.json ("focal_px", default 1000 px) and never changes, so every
+   distance is on the same scale. That consistency is all the aim model needs - it is
+   fitted and used on that scale - so no tape measure is required (key d optionally
+   makes the displayed meters exact; recorded shots are rescaled to match).
 
 3. SERVO SELF-CALIBRATION - image Jacobian.
    J says how many pixels the image moves per degree of pan and tilt. Measured by
@@ -626,8 +628,7 @@ def auto_calibrate(turret, cam, aim, log=print):
     aim["home_board_px"] = v.center().round(1).tolist()
     aim.setdefault("focal_px", DEFAULT_FOCAL)
     save(aim)
-    log(f"Calibrated. HOME={aim['home']}  distance {distance(aim, v, frame.shape):.2f} m "
-        f"(focal {focal(aim):.0f}px{'' if 'focal_set' in aim else ' - press d once with a tape measure to make it exact'})")
+    log(f"Calibrated. HOME={aim['home']}  distance {distance(aim, v, frame.shape):.2f} m")
     return J
 
 
@@ -807,11 +808,13 @@ def main():
     print("""
 STEP 1  arrow keys (or i j k l; +/- = step size) until the board is in view - X/O shows right away
 STEP 2  c   = calibrate (measures the servos; HOME = this framing)
-ONCE    d   = type the tape-measured distance (lens to board center) to make distances exact
 SHOOT   5 a f  = aim at square 5, arm, fire. A replay opens: step with , and . (or arrows),
                CLICK where the dart HIT (ESC = skip). Each click improves the aim model.
+               Shoot at several distances. No measuring needed: distances only have to be
+               consistent (same stored focal length), not exact meters.
 OTHER   1-9 aim | h HOME | m practice/competition click mode | u undo last shot
-        o = barrel offset from the lens in cm (ruler; makes other distances more accurate)
+        o = barrel offset from the lens in cm (optional ruler measurement)
+        d = optional: type a tape-measured distance so the display shows true meters
         x clear practice shots | r reset competition correction | s save frame | q quit
 Keys go to the camera window.""")
     view = None

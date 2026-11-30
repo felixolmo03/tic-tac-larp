@@ -44,7 +44,7 @@ Keys go to the camera window ("auto-aim"):
 |---|---|
 | arrows / i j k l, `+` `-` | steer the turret (step size) until the board is in view. X/O is read live. |
 | `c` | calibrate here: measures the servos, HOME = this framing |
-| `d` | once: type the tape-measured distance (lens to board center) - makes distances exact |
+| `d` | optional: type a tape-measured distance so the display shows true meters (not needed for aiming) |
 | `o` | optional: barrel position vs the lens in cm, `right,below` (ruler) - better accuracy at other distances |
 | `5` `a` `f` | aim at square 5, arm, fire. A frame-by-frame **replay** opens: step with `,` `.` (or arrows) and **click where the dart hit** (ESC = skip) |
 | `1`-`9`, `h` | aim at a square / go HOME |
@@ -57,7 +57,9 @@ shoot at **several distances, including the competition distance (2.4 m / 8 ft)*
 each at 1 m, 2 m and 2.4 m. Shots at a single distance can't separate parallax from drop,
 and extrapolating from 1 m to 2.4 m was off by ~2/3 of a square in testing; with the plan
 above it was ~1/5 of a square (dart scatter limited). After moving the turret: arrows, `c`,
-then shoot; no need for `d` again.
+then shoot. No tape measure is needed: distances come from the board's size in the image with
+one fixed camera setting, so they are consistent between practice and competition, which is
+all the aim model needs.
 
 ## Competition
 
