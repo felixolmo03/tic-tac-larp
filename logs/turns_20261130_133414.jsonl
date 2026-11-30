@@ -1,0 +1,4 @@
+{"time": "2026-11-30 13:34:16", "event": "start", "me": "x", "dry_run": true, "log": "/Users/mchimney/tic-tac-larp/logs/turns_20261130_133414.jsonl"}
+{"time": "2026-11-30 13:34:20", "event": "button", "turn": 1}
+{"time": "2026-11-30 13:34:22", "event": "game_over", "game": 1, "board": "oooxxx.xo", "result": "o", "image": "/Users/mchimney/tic-tac-larp/logs/images_20261130_133414/turn001.jpg"}
+{"time": "2026-11-30 13:34:45", "event": "stop"}
