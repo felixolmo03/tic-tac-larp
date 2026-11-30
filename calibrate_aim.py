@@ -5,13 +5,15 @@
 
 Keys:
   arrows      pan / tilt by the current step
-  < or ,      trigger servo (ch 3) all the way COUNTERCLOCKWISE (fire) - only when armed
-  > or .      trigger servo (ch 3) all the way CLOCKWISE (rest)
-              (Shift+Left / Shift+Right do the same, if your terminal sends them)
+  > or .      trigger servo (ch 3) to the FIRE angle (clockwise, from aim.json) - only when armed
+  < or ,      trigger servo (ch 3) back to REST
+              (Shift+Right / Shift+Left do the same, if your terminal sends them)
   + / -       bigger / smaller step (1, 2, 5, 10 degrees)
   0           save current pose as HOME (camera sees whole board)
   z           save current pose as SAFE (pointing down at the floor in front of the board)
-  1-9         save current pose as that cell (1 = top-left, 9 = bottom-right)
+  1-9         save current pose as that cell (1 = top-left, 9 = bottom-right).
+              Only 1, 3, 7, 9 and 5 need test shots; the rest are estimated (shown with ~)
+  x           clear all 9 saved squares (do this after moving the turret)
   g           go to the saved pose of the next digit you press
   a           arm / disarm firing
   f           fire (only when armed)
@@ -28,9 +30,8 @@ import cv2
 from turret import AIM_FILE, Turret
 
 STEPS = [1, 2, 5, 10]
+MAX_TEST_SHOTS = 5  # competition calibration allows at most 5 test shots
 CH_TRIGGER = 3
-TRIGGER_MAX_CCW = -30  # furthest the firmware allows each way
-TRIGGER_MAX_CW = 210
 
 
 CAM_WINDOW = "turret camera (click = where the dart hit; keys go to the terminal)"
@@ -68,6 +69,24 @@ def show_camera(cap, aim):
     cv2.waitKey(1)
 
 
+def cell_text(aim, cell):
+    """Saved point as [pan, tilt]; an estimated one as ~[pan, tilt]; '-' if it can't be estimated yet."""
+    from turret import estimate_aim
+    if str(cell) in aim:
+        return str(aim[str(cell)])
+    try:
+        return "~" + str(estimate_aim(aim, cell))
+    except KeyError:
+        return "-"
+
+
+def clear_cells(aim):
+    """Forget all 9 square aim points (keeps HOME, SAFE, the sight and trigger settings)."""
+    for c in range(1, 10):
+        aim.pop(str(c), None)
+    AIM_FILE.write_text(json.dumps(aim, indent=2))
+
+
 def main(scr, turret, cap):
     curses.curs_set(0)
     scr.timeout(30)  # don't block on keys, so the camera window keeps updating
@@ -75,6 +94,9 @@ def main(scr, turret, cap):
     pan, tilt = turret.pose()
     step_i, armed, msg = 1, False, "Ready."
     trigger = "?"
+    shots = 0
+    from turret import TRIGGER_DEFAULTS
+    trig = {**TRIGGER_DEFAULTS, **aim.get("trigger", {})}
     redraw = True
     if cap is not None:
         cv2.namedWindow(CAM_WINDOW)
@@ -92,15 +114,17 @@ def main(scr, turret, cap):
             k = -1
         scr.erase()
         scr.addstr(0, 0, "TURRET AIM CALIBRATION", curses.A_BOLD)
-        scr.addstr(2, 0, f"pan={pan:3d}  tilt={tilt:3d}  step={STEPS[step_i]}")
+        scr.addstr(2, 0, f"pan={pan:5.1f}  tilt={tilt:5.1f}  step={STEPS[step_i]}")
         scr.addstr(3, 0, "ARMED" if armed else "disarmed",
                    curses.A_REVERSE if armed else curses.A_NORMAL)
         scr.addstr(3, 12, f"trigger={trigger}")
+        scr.addstr(3, 40, f"test shots {shots}/{MAX_TEST_SHOTS}",
+                   curses.A_REVERSE if shots >= MAX_TEST_SHOTS else curses.A_NORMAL)
         scr.addstr(5, 0, f"Saved:  home={aim.get('home', '-')}  safe={aim.get('safe', '-')}")
         for row in range(3):
-            cells = [f"{c}:{aim.get(str(c), '-')!s:>10}" for c in range(row * 3 + 1, row * 3 + 4)]
+            cells = [f"{c}:{cell_text(aim, c):>11}" for c in range(row * 3 + 1, row * 3 + 4)]
             scr.addstr(6 + row, 2, "   ".join(cells))
-        help_line = "arrows move | < > trigger | +/- step | 0 home | z safe | 1-9 save cell | g<n> goto | a arm | f fire | q quit"
+        help_line = "arrows move | < > trigger | +/- step | 0 home | z safe | 1-9 save cell | x clear | g<n> goto | a arm | f fire | q quit"
         scr.addstr(10, 0, help_line[: curses.COLS - 1])
         scr.addstr(12, 0, msg[: curses.COLS - 1])
         scr.refresh()
@@ -118,19 +142,23 @@ def main(scr, turret, cap):
                 turret.move(pan, tilt)
                 pan, tilt = turret.pose()  # firmware clamps to its limits
                 msg = ""
-            elif k in (ord("<"), ord(","), curses.KEY_SLEFT):
-                if armed:
-                    turret.send(f"S{CH_TRIGGER},{TRIGGER_MAX_CCW}")
-                    trigger, msg = f"{TRIGGER_MAX_CCW} (max CCW)", "Trigger pulled: max counterclockwise"
-                else:
-                    msg = "Not armed (press a first) - max counterclockwise pulls the trigger"
             elif k in (ord(">"), ord("."), curses.KEY_SRIGHT):
-                turret.send(f"S{CH_TRIGGER},{TRIGGER_MAX_CW}")
-                trigger, msg = f"{TRIGGER_MAX_CW} (max CW)", "Trigger released: max clockwise"
+                # The gun fires when the arm turns clockwise, so this needs arming.
+                if armed:
+                    turret.send(f"S{CH_TRIGGER},{trig['fire']}")
+                    trigger, msg = f"{trig['fire']} (fire)", "Trigger pushed to the FIRE angle"
+                else:
+                    msg = "Not armed (press a first) - > pushes the trigger"
+            elif k in (ord("<"), ord(","), curses.KEY_SLEFT):
+                turret.send(f"S{CH_TRIGGER},{trig['rest']}")
+                trigger, msg = f"{trig['rest']} (rest)", "Trigger back at REST"
             elif k in (ord("+"), ord("=")):
                 step_i = min(step_i + 1, len(STEPS) - 1)
             elif k == ord("-"):
                 step_i = max(step_i - 1, 0)
+            elif k == ord("x"):
+                clear_cells(aim)
+                msg = "Cleared all 9 squares - save 1, 3, 7, 9 and 5 again"
             elif k == ord("z"):
                 aim["safe"] = [pan, tilt]
                 AIM_FILE.write_text(json.dumps(aim, indent=2))
@@ -159,7 +187,19 @@ def main(scr, turret, cap):
                 armed = not armed
                 msg = "ARMED - keep clear of the line of fire" if armed else "Disarmed"
             elif k == ord("f"):
-                msg = turret.fire() if armed else "Not armed (press a first)"
+                if not armed:
+                    msg = "Not armed (press a first)"
+                elif shots >= MAX_TEST_SHOTS:
+                    msg = f"Already used {MAX_TEST_SHOTS} test shots - press f again within 2 s to fire anyway"
+                    scr.timeout(2000)
+                    again = scr.getch()
+                    scr.timeout(30)
+                    if again == ord("f"):
+                        shots += 1
+                        msg = f"{turret.fire()} (test shot {shots} - over the competition limit)"
+                else:
+                    shots += 1
+                    msg = f"{turret.fire()} (test shot {shots}/{MAX_TEST_SHOTS})"
         except RuntimeError as e:
             msg = f"Error: {e}"
 

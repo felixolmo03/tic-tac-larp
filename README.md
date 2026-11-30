@@ -1,25 +1,26 @@
 # Tic-Tac-LARP: autonomous tic-tac-toe Nerf turret
 
-A pan/tilt Nerf turret that reads a physical tic-tac-toe board with a webcam,
-chooses its move with minimax and shoots a foam dart at that square. The only
+A pan/tilt Nerf turret that reads a physical tic-tac-toe board with a webcam, picks its move
+with minimax, and steers its camera-sight onto the chosen square before firing one dart. It
+works from wherever it is placed (any angle up to ~45 degrees, roughly 1-4 m away). The only
 input during a match is one press of the turn button (SPACE).
 
 ## Hardware
 
 | Part | Connection |
 |---|---|
-| Laptop (macOS, Python 3) | Runs vision, game logic and logging; USB to the Nano and the webcam |
-| Arduino Nano (clone, CH340) | USB serial at 115200 baud; firmware in `arduino/turret/turret.ino` |
+| Laptop (macOS, Python 3) | Runs vision, game logic, logging; USB to the Nano and the webcam |
+| Arduino Nano (clone, CH340) | USB serial 115200 baud; firmware `arduino/turret/turret.ino` (v2: half-degree aiming) |
 | PCA9685 servo driver | Nano A4 to SDA, A5 to SCL, 5V to VCC, GND to GND |
 | Servo power | Separate 5-6 V supply to the PCA9685 blue screw terminal (V+ / GND) |
-| Servos | Channel 1 = pan, channel 2 = tilt, channel 3 = trigger (MG996R) |
-| USB webcam | Mounted on the turret, upside down (frames are rotated 180 degrees in software) |
+| Servos (MG996R) | Channel 1 = pan, 2 = tilt, 3 = trigger |
+| USB webcam | On the turret (moves with the barrel), mounted upside down (rotated in software) |
 | Emergency stop | Physical switch that cuts power to the blaster/servos |
 
 ## Setup
 
 ```bash
-pip3 install -r requirements.txt          # pyserial, opencv-python, numpy (torch only for the optional CNN)
+pip3 install -r requirements.txt          # pyserial, opencv-python, numpy (torch only for the old CNN)
 brew install arduino-cli
 arduino-cli core install arduino:avr
 arduino-cli lib install "Adafruit PWM Servo Driver Library"
@@ -29,69 +30,111 @@ arduino-cli upload  --fqbn arduino:avr:nano:cpu=atmega328old -p /dev/cu.usbseria
 
 macOS: allow your terminal app to use the camera (System Settings > Privacy & Security > Camera).
 
-## Calibration (configuration files only)
+Trigger settings live in `aim.json` (`"trigger": {"rest": 100, "fire": 190, "hold_ms": 400}`);
+test with `python3 shoot.py`.
 
-All tunable values live in two JSON files, so they can be adjusted during the
-competition calibration period without changing code.
-
-1. **Aim:** run `python3 calibrate_aim.py` (arrow keys move the turret; the camera window shows the view).
-   - `z`: save the **SAFE** pose (pointing down at the floor).
-   - `0`: save the **HOME** pose (the whole board is in view).
-   - **Gun sight:** aim at square 5, press `a` then `f` to fire one test dart, and click where it hit in the camera window.
-     The camera moves with the barrel, so darts always land on that green circle.
-   - `1`-`9`: put the green circle on each square's center and save it. Saving only 1, 3, 7 and 9 is enough; the other squares are interpolated.
-   - Saved to `aim.json`. Optional `"trigger": {"rest": 210, "fire": -30, "hold_ms": 800}` there sets the trigger servo.
-2. **Board:** run `python3 calibrate_board.py --camera 0`. The turret goes HOME; click the board's 4 outer corners, press `o` to rotate the numbering if needed, then `s`.
-   Saved to `board.json`. Detection thresholds can be overridden under `"detect"` (see `DEFAULTS` in `detect.py`).
-3. **Check:** run `python3 detect.py` to see a live view of the detected cells and X/O reads.
-
-## Running a match
+## Practice: teach it where the darts land (`autoaim.py`)
 
 ```bash
-python3 larp.py --me x        # or --me o, or leave it out to work our symbol out each game
-python3 larp.py --dry-run     # everything except pulling the trigger
+python3 autoaim.py
 ```
+Keys go to the camera window ("auto-aim"):
 
-- On start-up the turret goes to the SAFE pose.
-- Press **SPACE once per turn**. Extra presses during a turn are ignored.
-- Each turn: go HOME, read the board until 5 identical reads, choose the move, aim, fire exactly one dart, return HOME.
-- It never fires after 55 s, so a late shot can't land in the other team's 60 s turn.
-- If the camera disconnects, the turret goes to SAFE and waits for it to come back.
-- Ctrl+C or any error sends the turret to SAFE.
+| Key | Action |
+|---|---|
+| arrows / i j k l, `+` `-` | steer the turret (step size) until the board is in view. X/O is read live. |
+| `c` | calibrate here: measures the servos, HOME = this framing |
+| `d` | once: type the tape-measured distance (lens to board center) - makes distances exact |
+| `o` | optional: barrel position vs the lens in cm, `right,below` (ruler) - better accuracy at other distances |
+| `5` `a` `f` | aim at square 5, arm, fire. A frame-by-frame **replay** opens: step with `,` `.` (or arrows) and **click where the dart hit** (ESC = skip) |
+| `1`-`9`, `h` | aim at a square / go HOME |
+| `m` | click mode: PRACTICE (adds to the fit) / COMPETITION (one correction at the actual position) |
+| `u` / `x` / `r` | undo last shot / clear practice shots / reset competition correction |
+| `s`, `q` | save the frame to `logs/` / quit |
+
+**Practice plan** (simulation: this matters more than anything else for accuracy):
+shoot at **several distances, including the competition distance (2.4 m / 8 ft)**, e.g. 3 shots
+each at 1 m, 2 m and 2.4 m. Shots at a single distance can't separate parallax from drop,
+and extrapolating from 1 m to 2.4 m was off by ~2/3 of a square in testing; with the plan
+above it was ~1/5 of a square (dart scatter limited). After moving the turret: arrows, `c`,
+then shoot; no need for `d` again.
+
+## Competition
+
+1. Place the turret. Run `python3 autoaim.py`: arrows to frame the board, `c`, then `m`
+   (COMPETITION), `5` `a` `f` and click the hit (test shot 1). Optionally `9` `f` and click
+   (test shot 2). `q`.
+2. `python3 larp.py --auto --me x` (or `--me o` per the coin toss). The camera window opens;
+   press ENTER to start. The turret goes to SAFE (pointing at the floor).
+3. SPACE once per turn. Each turn: HOME, read the board (5 identical reads), choose a move
+   (minimax), steer onto the square, fire one dart, back HOME. Never fires after 55 s.
+
+Rules handled: one press per turn (extra presses dropped), exactly one dart, SAFE on start-up
+and on stop, camera disconnect -> SAFE and wait, every turn logged, only config files
+(`aim.json`, `board.json`) change during calibration.
 
 ## How it works
 
 | File | Role |
 |---|---|
-| `larp.py` | Main loop: turn button, turn timing, live overlay window, safety and logging |
-| `detect.py` | Board reading with classical OpenCV, no training (details below) |
-| `game.py` | Rules plus minimax with fastest-win tie-breaks; tested against every possible game (`test_game.py`) |
-| `turret.py` | Serial client for the Nano: move, aim at a square (with corner interpolation), fire, safe |
-| `vision.py` | Camera capture, perspective warp, shared geometry |
-| `arduino/turret/turret.ino` | Firmware: smooth pan/tilt, trigger, safe pose on boot, PCA9685 I2C check |
-| `calibrate_aim.py`, `calibrate_board.py` | Calibration tools that write `aim.json` and `board.json` |
-| `servo_test.py`, `trigger_tune.py`, `burst_test.py` | Hardware bring-up tools |
-| `collect.py`, `train.py`, `classifier.py` | An earlier CNN approach, kept as a backup |
+| `larp.py` | Match program: turn button, timing, live window, safety, logging |
+| `autoaim.py` | Board finding, distance, servo self-calibration, visual servoing, sight model, practice tool |
+| `detect.py` | Color masks and X / O / empty per square |
+| `game.py` | Rules + minimax (never loses: checked against every possible game in `test_game.py`) |
+| `turret.py` | Serial client: move (half-degree with firmware v2), fire, safe |
+| `vision.py` | `Camera`: threaded reader that always returns the newest frame |
+| `arduino/turret/turret.ino` | Firmware: smooth half-degree pan/tilt, trigger fire-then-limp, SAFE on boot |
+| `shoot.py`, `servo3_jog.py`, `servo_off.py`, `hold_test.py`, `trigger_tune.py`, `servo_test.py` | Hardware tools |
+| `calibrate_aim.py`, `calibrate_board.py`, `detect.py` main | Older fixed-aim mode (`larp.py` without `--auto`) |
 
-**Board reading (`detect.py`):** the camera rides on the turret, so the board
-never sits in exactly the same place twice. Every frame, the board area is
-warped with some slack around it, and the 2 horizontal and 2 vertical tape
-lines are found as long straight runs of tape color, so the cells follow the
-board as it moves. In each cell, a pixel counts as part of a piece if it isn't
-wood-colored and isn't dark (that ignores knots and nails). The biggest blob is
-then classified:
+**Board reading.** Colors are separated by *chroma* (saturation x value): the wood is tan at
+any saturation, the grid tape is dull blue (chroma ~30), the markers are vivid (chroma ~90),
+the background is dark (~10). Tape counts only near wood and away from the markers' blurred
+edges. Straight tape segments (Hough) give candidate lines; every 2x2 combination is scored
+(tape along the 4 lines, wood/markers inside the squares, no tape on the outer edge), the best
+few are snapped onto the tape (27 samples per line, nearest tape run, robust line fit). The 4
+crossings define a homography to the board, so every square is located at any angle. Per
+square: empty if the biggest marker blob is small; X if its center is filled (the arms
+cross); O if it encloses a hole. On real competition-board frames (screenshots) this read every
+square correctly at simulated 1-3.8 m, with the grid consistent to 1-11% of a square.
 
-- **empty:** the blob is too small.
-- **X:** the center of the blob is solid, where the two arms cross.
-- **O:** the blob encloses a hole.
+**Distance.** The middle square's 4 corners + the camera focal length give the 3D pose
+(`cv2.solvePnP`, IPPE planar method), so distance is right even at an angle.
 
-On our 126 labeled practice photos this read 97% of cells correctly, and every
-cell outside the two top corners correctly (those photos had the board cut off
-at the edge).
+**Self-calibration.** The image Jacobian J (pixels per degree of pan/tilt) is measured by
+nudging each servo +/-5 degrees (central differences cancel gear backlash) on frames taken
+after the move settled, with sanity checks that refuse a bad measurement. A bad J was the
+cause of earlier "random" behaviour: stale webcam frames and switching between the two boards
+in view. Now frames come from a threaded newest-frame reader and the board is tracked.
+
+**Aiming (uncalibrated visual servoing).** The camera moves with the barrel, so the dart lands
+at a fixed image point (the sight). Steer: error = sight - square center (median of 3 fresh
+frames), turn by J^-1 * error, repeat. After every move of 2+ degrees J is corrected with a
+Broyden rank-one update (Jagersand 1997), so even a 40% wrong J converges. In simulation on the
+real frames (servo backlash, image noise) every square was hit within ~5-20% of a square of the
+sight at 1 m and 2.4 m.
+
+**Sight model.** Per image axis, sight(d) = A + B/d + C*d: A = camera/barrel angle, B/d =
+parallax (camera beside the barrel), C*d = dart drop (~ f g / 2v^2). Weighted least squares
+over practice shots with physics priors (B from the ruler offset if given; C from dart speed
+`dart_speed_mps`, default 18 m/s), so few shots still extrapolate sensibly. A competition test
+shot adds a fixed correction at the actual position. The replay maps the clicked hit through
+the board's homography, so camera shake during firing doesn't skew it.
+
+**Tuning without code changes.** Every detection threshold can be overridden in `board.json`
+under `"detect"` (see `DEFAULTS` in `detect.py`); aim settings live in `aim.json`.
 
 ## Logs
 
-`logs/turns_<time>.jsonl` has one line per event. A turn's lines record the
-board seen, our symbol, the move chosen, whether the read was stable and the
-time to fire. `logs/images_<time>/turnNNN.jpg` is the annotated board read for
-each turn.
+`logs/turns_<time>.jsonl`: one line per event - board seen, our symbol, move, aim error,
+distance, time to fire. `logs/images_<time>/turnNNN.jpg` (annotated) and `turnNNN_raw.jpg`.
+
+## References
+
+- Image-based uncalibrated visual servoing with Broyden Jacobian updates: M. Jagersand et al.,
+  "Experimental Evaluation of Uncalibrated Visual Servoing for Precision Manipulation", ICRA 1997;
+  overview: https://webdocs.cs.ualberta.ca/~vis/robotics/uncalib/uncalibvs.htm
+- Stale frames from webcam buffering and the background-reader fix:
+  https://forum.opencv.org/t/delay-in-videocapture-because-of-buffer/2755
+- Planar pose (IPPE): OpenCV `solvePnP` with `SOLVEPNP_IPPE` (Collins & Bartoli 2014).
+- Typical Nerf dart speeds (prior for drop): https://outofdarts.com/blogs/news/nerf-by-numbers-how-we-test-blaster-performance

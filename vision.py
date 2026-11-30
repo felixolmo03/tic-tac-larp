@@ -10,6 +10,7 @@ Cell numbering (matches aim.json): as seen in the warped image
 
 import json
 import sys
+import time
 from pathlib import Path
 
 import cv2
@@ -43,10 +44,109 @@ def open_camera(index=None):
 
 
 def read(cap):
+    """Next upright frame from a cv2.VideoCapture or a Camera (which is already upright)."""
+    if isinstance(cap, Camera):
+        return cap.get()
     ok, frame = cap.read()
     if not ok:
         raise RuntimeError("Camera stopped returning frames (unplugged?)")
     return cv2.rotate(frame, cv2.ROTATE_180) if ROTATE_180 else frame
+
+
+class CameraLost(Exception):
+    """The webcam stopped delivering frames (unplugged, or the USB connection dropped)."""
+
+
+class Camera:
+    """Webcam reader that always hands out the NEWEST frame, with the time it arrived.
+
+    Why: webcams queue several frames inside the driver, so a plain cap.read() right after
+    the turret moves can return a picture taken BEFORE the move. OpenCV's
+    CAP_PROP_BUFFERSIZE is ignored by the macOS backend, so the standard fix is used: a
+    background thread reads continuously and keeps only the latest frame. get(newer_than=t)
+    then waits for a frame that arrived after time t (e.g. after a move has settled).
+
+    record(seconds) also keeps every frame for a short window (used to replay a test shot
+    frame by frame and click exactly where the dart hit).
+    """
+
+    def __init__(self, index=None, width=1280, height=720):
+        if index is None:
+            index = load_board().get("camera", 0) if BOARD_FILE.exists() else 0
+        self.index = index
+        self.cap = cv2.VideoCapture(index)
+        if not self.cap.isOpened():
+            raise CameraLost(f"Camera {index} didn't open. Run: python3 vision.py to see which index is the webcam.")
+        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
+        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
+        import threading
+        self._lock = threading.Lock()
+        self._frame, self._t, self._last_ok = None, 0.0, time.time()
+        self._rec, self._rec_until = None, 0.0
+        self._running = True
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+        self.get(timeout=6.0)       # first frame (auto-exposure also settles meanwhile)
+        time.sleep(0.3)
+
+    def _loop(self):
+        while self._running:
+            ok, frame = self.cap.read()
+            now = time.time()
+            if not ok or frame is None:
+                time.sleep(0.01)
+                continue
+            if ROTATE_180:  # webcam is mounted upside down
+                frame = cv2.rotate(frame, cv2.ROTATE_180)
+            with self._lock:
+                self._frame, self._t, self._last_ok = frame, now, now
+                if self._rec is not None and now <= self._rec_until:
+                    self._rec.append((now, frame))
+
+    def get(self, newer_than=0.0, timeout=2.0):
+        """Newest frame that arrived after time `newer_than`. Raises CameraLost if none comes."""
+        deadline = time.time() + timeout
+        while True:
+            with self._lock:
+                frame, t = self._frame, self._t
+            if frame is not None and t > newer_than:
+                return frame
+            if time.time() > deadline:
+                raise CameraLost(f"no new frame from camera {self.index} for {timeout:.0f} s")
+            time.sleep(0.004)
+
+    def after(self, t_moved, settle=0.25, timeout=2.0):
+        """A frame taken after a move that finished at time t_moved has settled."""
+        wait = t_moved + settle - time.time()
+        if wait > 0:
+            time.sleep(wait)
+        return self.get(newer_than=t_moved + settle, timeout=timeout)
+
+    def record(self, seconds):
+        """Start keeping every frame for `seconds`; collect them with recording()."""
+        with self._lock:
+            self._rec, self._rec_until = [], time.time() + seconds
+
+    def recording(self):
+        """Wait until the recording window ends; return [(time, frame), ...] and stop recording."""
+        wait = self._rec_until - time.time()
+        if wait > 0:
+            time.sleep(wait + 0.05)
+        with self._lock:
+            frames, self._rec = self._rec or [], None
+        return frames
+
+    # Drop-in compatibility with cv2.VideoCapture-style callers.
+    def read(self):
+        try:
+            return True, self.get()
+        except CameraLost:
+            return False, None
+
+    def release(self):
+        self._running = False
+        self._thread.join(timeout=1.0)
+        self.cap.release()
 
 
 def order_corners(pts):

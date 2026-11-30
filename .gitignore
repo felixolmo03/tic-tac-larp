@@ -224,3 +224,6 @@ __marimo__/
 
 # macOS
 .DS_Store
+
+# screenshots taken during testing
+Screenshot*

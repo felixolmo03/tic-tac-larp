@@ -39,7 +39,16 @@ def main():
     go_home(a.no_turret)
 
     cap = open_camera(cam_index)
+    calibrate(cap, cam_index)
+    cap.release()
+
+
+def calibrate(cap, cam_index):
+    """Click the 4 corners on the live view and save board.json. Returns True if saved.
+    Used by this script and by larp.py's calibration step (which already owns the camera)."""
+    old = json.loads(BOARD_FILE.read_text()) if BOARD_FILE.exists() else {}
     clicks, rotation, margin = [], 0, cell_margin()
+    saved = False
 
     def on_click(event, x, y, *_):
         if event == cv2.EVENT_LBUTTONDOWN and len(clicks) < 4:
@@ -81,13 +90,15 @@ def main():
                 print("Click all 4 corners first.")
                 continue
             h, w = frame.shape[:2]
-            BOARD_FILE.write_text(json.dumps(
-                {"camera": cam_index, "frame_size": [w, h], "corners": corners.tolist(), "margin": margin}, indent=2))
+            # Keep any other settings (e.g. "detect" thresholds) already in board.json.
+            BOARD_FILE.write_text(json.dumps({**old, "camera": cam_index, "frame_size": [w, h],
+                                              "corners": corners.tolist(), "margin": margin}, indent=2))
             print(f"Saved {BOARD_FILE}")
+            saved = True
             break
 
-    cap.release()
     cv2.destroyAllWindows()
+    return saved
 
 
 if __name__ == "__main__":

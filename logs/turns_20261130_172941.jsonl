@@ -1,0 +1,7 @@
+{"time": "2026-11-30 17:29:43", "event": "start", "me": "x", "dry_run": false, "log": "/Users/mchimney/tic-tac-larp/logs/turns_20261130_172941.jsonl"}
+{"time": "2026-11-30 17:30:04", "event": "auto_calibrated", "jacobian": [[22.340999603271484, 1.5950000286102295], [-15.531000137329102, 28.586999893188477]], "home": [128, 64], "sight_shots": [[0.901, 512, 95], [1.053, 598, 175], [1.062, 655, 185], [1.095, 658, 191]]}
+{"time": "2026-11-30 17:30:19", "event": "button", "turn": 1}
+{"time": "2026-11-30 17:30:23", "event": "decided", "game": 1, "turn": 1, "me": "x", "board": ".......x.", "stable": true, "grid_found": true, "move": 5, "seconds": 4.37, "image": "/Users/mchimney/tic-tac-larp/logs/images_20261130_172941/turn001.jpg"}
+{"time": "2026-11-30 17:30:27", "event": "aimed", "turn": 1, "move": 5, "error_px": 11.5}
+{"time": "2026-11-30 17:30:29", "event": "fired", "game": 1, "turn": 1, "me": "x", "board": ".......x.", "move": 5, "time_to_fire": 10.1}
+{"time": "2026-11-30 17:30:36", "event": "stop"}

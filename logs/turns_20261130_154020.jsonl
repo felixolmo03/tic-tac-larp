@@ -1,0 +1,12 @@
+{"time": "2026-11-30 15:40:21", "event": "start", "me": "auto", "dry_run": false, "log": "/Users/mchimney/tic-tac-larp/logs/turns_20261130_154020.jsonl"}
+{"time": "2026-11-30 15:43:21", "event": "calibrated", "aim": {"impact_px": [333, 654], "5": [66, 55], "2": [63, 65], "1": [100, 70], "3": [80, 70], "6": [51, 53], "4": [77, 55], "7": [101, 52], "8": [65, 44], "9": [83, 52], "safe": [89, 20], "home": [92, 70], "trigger": {"rest": 100, "fire": 180, "hold_ms": 400}}, "board_corners": [[450.0, 180.0], [821.0, 142.0], [856.0, 501.0], [455.0, 522.0]]}
+{"time": "2026-11-30 15:43:47", "event": "button", "turn": 1}
+{"time": "2026-11-30 15:43:50", "event": "game_over", "game": 1, "board": "xxoxx.xo.", "result": "x", "image": "/Users/mchimney/tic-tac-larp/logs/images_20261130_154020/turn001.jpg"}
+{"time": "2026-11-30 15:44:07", "event": "button", "turn": 2}
+{"time": "2026-11-30 15:44:08", "event": "game_over", "game": 1, "board": "xxoxx.xo.", "result": "x", "image": "/Users/mchimney/tic-tac-larp/logs/images_20261130_154020/turn002.jpg"}
+{"time": "2026-11-30 15:44:31", "event": "button", "turn": 3}
+{"time": "2026-11-30 15:44:34", "event": "decided", "game": 1, "turn": 3, "me": "x", "board": "xxoox.xo.", "stable": true, "grid_found": true, "move": 9, "seconds": 3.29, "image": "/Users/mchimney/tic-tac-larp/logs/images_20261130_154020/turn003.jpg"}
+{"time": "2026-11-30 15:44:36", "event": "fired", "game": 1, "turn": 3, "me": "x", "board": "xxoox.xo.", "move": 9, "time_to_fire": 4.87}
+{"time": "2026-11-30 15:45:27", "event": "button", "turn": 4}
+{"time": "2026-11-30 15:45:30", "event": "game_over", "game": 1, "board": "xxo.x.xx.", "result": "x", "image": "/Users/mchimney/tic-tac-larp/logs/images_20261130_154020/turn004.jpg"}
+{"time": "2026-11-30 15:45:32", "event": "stop"}
