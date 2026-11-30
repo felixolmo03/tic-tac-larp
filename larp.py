@@ -5,13 +5,14 @@
     python3 larp.py --auto --dry-run    # everything except pulling the trigger
     python3 larp.py --me x              # older mode: fixed aim points from calibrate_aim.py / board.json
 
---auto (use this): the board is found in every camera frame (autoaim.py) and each square is
-hit by steering the camera onto it, so nothing depends on exactly where the turret stands.
-Before the match the camera window opens:
-    arrow keys / i j k l   frame the board (only needed after moving the turret)
-    c                      calibrate here (measures the servos; HOME = this framing)
-    ENTER                  start the match (turret goes to SAFE)
-The sight (where darts land) comes from autoaim.py's practice shots + competition test shot.
+--auto (use this): fully automatic. Place the turret, start the program, step back:
+  1. it finds the board by itself (sweeping nearest-first from where it was in practice),
+     measures its servos and saves HOME - no keys,
+  2. goes to SAFE (pointing at the floor) and waits,
+  3. SPACE once per turn is the only input.
+Each square is hit by steering the camera onto it, so nothing depends on exactly where the
+turret stands. The sight (where darts land) comes from the practice shots in aim.json
+(recorded beforehand with autoaim.py).
 
 Match flow (follows the hackathon rules):
   * Start-up: turret goes to the SAFE pose (pointing down at the floor).
@@ -116,6 +117,7 @@ class TurnButton:
 # auto: is auto-aim on; J: image Jacobian (refined during play); track: where our board's
 # center sits in the HOME view, so the read always follows OUR board, never the next lane's.
 MODE = {"auto": False, "J": None, "track": None}
+CAM = {"cam": None}     # the open camera (auto_setup needs it)
 
 
 def look(frame, board_cfg):
@@ -236,6 +238,10 @@ def play_turn(turret, cam, board_cfg, log, state, args, turn_no, display):
     """Everything between one button press and the dart leaving the blaster."""
     t0 = time.time()
     display.move = None
+    if MODE["auto"] and MODE["J"] is None:      # start-up setup failed: try again now
+        display.show(None, None, status="Setting up (finding the board)...", frame=cam.get())
+        if not auto_setup(turret, log):
+            raise RuntimeError("Board not found - turn skipped")
     board_str, info, stable = read_from_home(turret, cam, board_cfg, display, log, t0)
     img = log.image(f"turn{turn_no:03d}", detect.draw(list(board_str), info))
     log.image(f"turn{turn_no:03d}_raw", info["image"])  # clean frame, for re-tuning detection later
@@ -349,6 +355,23 @@ def start_menu(turret, cam, board_cfg, display, log):
                 return "start"
 
 
+def auto_setup(turret, log):
+    """Competition setup with NO keys: find the board (searching nearest-first from where it
+    was during practice, straight ahead), measure the servos, save HOME. Returns True if ready."""
+    aim = turret.aim
+    start = (aim["home"][0] if "home" in aim else 90.0, aim["home"][1] if "home" in aim else 70.0)
+    print(f"Auto-setup: looking for the board from pan {start[0]:g}, tilt {start[1]:g}...", flush=True)
+    try:
+        MODE["J"] = autoaim.auto_calibrate(turret, CAM["cam"], aim, log=print, search_from=start)
+        MODE["track"] = aim["home_board_px"]
+        log.write("auto_setup_done", jacobian=MODE["J"].round(2).tolist(), home=aim["home"],
+                  sight_shots=len(aim.get("sight_shots", [])))
+        return True
+    except (RuntimeError, CameraLost) as e:
+        log.write("auto_setup_failed", error=str(e))
+        return False
+
+
 def reopen_camera(index, turret, log):
     """Camera lost: stay in SAFE and keep retrying until it's back."""
     turret.safe()
@@ -372,6 +395,8 @@ def main():
     ap.add_argument("--calibrate", action="store_true", help="calibrate first without asking")
     ap.add_argument("--auto", action="store_true",
                     help="auto-aim from any position: find the board and steer onto squares (autoaim.py)")
+    ap.add_argument("--menu", action="store_true",
+                    help="with --auto: practice menu (arrows frame, c calibrates, ENTER starts) instead of auto-setup")
     args = ap.parse_args()
     MODE["auto"] = args.auto
 
@@ -382,21 +407,26 @@ def main():
               fine_aiming=getattr(turret, "fine", False))
     cam_index = load_board().get("camera", 0) if BOARD_FILE.exists() else 0
     cam = Camera(cam_index)
+    CAM["cam"] = cam
     display = Display()
 
     # Calibration happens before the match starts (the button rules apply only once it has).
     if args.auto:
+        # Competition: nobody may touch anything but the turn button, so set up by itself:
+        # find the board, measure the servos, save HOME - then wait in SAFE for SPACE.
+        # (--menu gives the old practice menu: arrows to frame, c to calibrate, ENTER to start.)
         board_cfg = load_board() if BOARD_FILE.exists() else {}
         aim = turret.aim
-        MODE["J"] = np.array(aim["jacobian"]) if "jacobian" in aim and not args.calibrate else None
-        MODE["track"] = aim.get("home_board_px") if MODE["J"] is not None else None
-        if "home" in aim:
-            turret.home()                            # show the board while choosing
-        print("\nCamera window open: arrows frame the board, c = calibrate here, ENTER = start the match.",
-              flush=True)
-        start_menu(turret, cam, board_cfg, display, log)
-        log.write("match_settings", jacobian=MODE["J"].round(2).tolist(), home=aim.get("home"),
-                  focal_px=autoaim.focal(aim), sight_shots=len(aim.get("sight_shots", [])),
+        if args.menu:
+            MODE["J"] = np.array(aim["jacobian"]) if "jacobian" in aim else None
+            MODE["track"] = aim.get("home_board_px") if MODE["J"] is not None else None
+            if "home" in aim:
+                turret.home()
+            start_menu(turret, cam, board_cfg, display, log)
+        elif not auto_setup(turret, log):
+            print("Board not found at start-up - will search again on the first SPACE.", flush=True)
+        log.write("match_settings", jacobian=None if MODE["J"] is None else MODE["J"].round(2).tolist(),
+                  home=aim.get("home"), focal_px=autoaim.focal(aim), sight_shots=len(aim.get("sight_shots", [])),
                   sight_correction=aim.get("sight_correction"))
     elif args.calibrate or not BOARD_FILE.exists() or not AIM_FILE.exists():
         board_cfg = calibrate_fixed(turret, cam, cam_index, log)

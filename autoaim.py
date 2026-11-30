@@ -589,33 +589,45 @@ def aim_cell(turret, cam, J, aim, cell, near=None, log=None):
                  lambda v, fr: sight_px(aim, distance(aim, v, fr.shape), fr.shape), near=near, log=log)
 
 
-def search_board(turret, cam, pan_span=60, step=10, tilt_offsets=(0, -8, 8)):
-    """Sweep for the board starting from where the turret already points: pan left and
-    right in growing steps at the current tilt, then a little lower and higher."""
-    pan0, tilt0 = turret.pose()
+def search_board(turret, cam, start=None, pan_span=75, step=10, tilt_offsets=(0, -8, 8, -16, 16)):
+    """Sweep for the board, nearest-first: from `start` (pan, tilt) - default the current
+    pose - pan left and right in growing steps, then the same a little lower and higher.
+    The first board seen is taken as ours (the one most nearly straight ahead).
+    Returns True if found (the turret is left pointing at it)."""
+    pan0, tilt0 = start if start is not None else turret.pose()
     pans = [pan0] + [pan0 + sign * k for k in range(step, pan_span + 1, step) for sign in (1, -1)]
     for dt in tilt_offsets:
         for p in pans:
-            if 0 <= p <= 180:
+            if 0 <= p <= 180 and 20 <= tilt0 + dt <= 160:
                 if look(cam, _move(turret, (p, tilt0 + dt)), tries=2)[1] is not None:
                     return True
     _move(turret, (pan0, tilt0))
     return False
 
 
-def auto_calibrate(turret, cam, aim, log=print):
-    """Measure the servos around the current pose and save HOME = this pose (the framing
-    you chose with the arrow keys). Only re-centers if the board is near the image edge."""
+def auto_calibrate(turret, cam, aim, log=print, search_from=None):
+    """Find the board (searching from `search_from` (pan, tilt) or the current pose if it isn't
+    in view), measure the servos, and save HOME. Only re-centers if the board is near the
+    image edge. Needs no keys - used automatically at the start of a match."""
+    if search_from is not None:
+        _move(turret, search_from)
     _, v = look(cam, time.time(), settle=0.05)
     if v is None:
-        log("Board not in view - searching near the current pose...")
+        log("Board not in view - searching...")
         if not search_board(turret, cam):
-            raise RuntimeError("Couldn't find the board. Steer with the arrow keys until it's in view, then press c.")
-    try:
-        J = measure_jacobian(turret, cam, delta=5, log=log)
-    except RuntimeError as e:
-        log(f"First measurement refused ({e}); trying again with smaller nudges.")
-        J = measure_jacobian(turret, cam, delta=4, log=log)
+            raise RuntimeError("Couldn't find the board.")
+    J = None
+    for delta in (5, 4):
+        try:
+            J = measure_jacobian(turret, cam, delta=delta, log=log)
+            break
+        except RuntimeError as e:
+            log(f"Servo measurement refused ({e}).")
+    if J is None:
+        if "jacobian" not in aim:
+            raise RuntimeError("Couldn't measure the servos and no earlier measurement is saved.")
+        J = np.array(aim["jacobian"])
+        log("Using the servo measurement saved from practice (aiming corrects it as it goes).")
     frame, v = look(cam, time.time(), settle=0.05)
     h, w = frame.shape[:2]
     if v is None or not (0.2 * w < v.center()[0] < 0.8 * w and 0.2 * h < v.center()[1] < 0.8 * h):

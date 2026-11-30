@@ -61,19 +61,22 @@ then shoot. No tape measure is needed: distances come from the board's size in t
 one fixed camera setting, so they are consistent between practice and competition, which is
 all the aim model needs.
 
-## Competition
+## Competition (only the turn button may be touched)
 
-1. Place the turret. Run `python3 autoaim.py`: arrows to frame the board, `c`, then `m`
-   (COMPETITION), `5` `a` `f` and click the hit (test shot 1). Optionally `9` `f` and click
-   (test shot 2). `q`.
-2. `python3 larp.py --auto --me x` (or `--me o` per the coin toss). The camera window opens;
-   press ENTER to start. The turret goes to SAFE (pointing at the floor).
+1. Place the turret facing the board and start: `python3 larp.py --auto --me x`
+   (`--me o` if the coin toss made you O; leave `--me` out to work it out each game).
+2. Step back. With no keys, it finds the board (sweeping nearest-first from where it was
+   during practice), measures its servos, saves HOME and goes to SAFE (pointing at the floor).
+   If it can't find the board, the first SPACE searches again inside that turn.
 3. SPACE once per turn. Each turn: HOME, read the board (5 identical reads), choose a move
    (minimax), steer onto the square, fire one dart, back HOME. Never fires after 55 s.
 
+Where the darts land comes only from the practice shots stored in `aim.json` (recorded
+beforehand with `autoaim.py`), so practice at the competition distance matters.
+`python3 larp.py --auto --menu` keeps the practice menu (arrows, c, ENTER) for testing.
+
 Rules handled: one press per turn (extra presses dropped), exactly one dart, SAFE on start-up
-and on stop, camera disconnect -> SAFE and wait, every turn logged, only config files
-(`aim.json`, `board.json`) change during calibration.
+and on stop, camera disconnect -> SAFE and wait, every turn logged, no input but SPACE.
 
 ## How it works
 
